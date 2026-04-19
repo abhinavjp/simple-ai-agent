@@ -9,6 +9,7 @@ chain-of-thought, which surfaces as <think>...</think> blocks in the stream.
 from langchain_core.messages import SystemMessage
 from langgraph.prebuilt import create_react_agent
 
+from agent.config import LLMConfig
 from agent.llm import get_llm
 from skills.registry import SkillRegistry
 
@@ -26,9 +27,9 @@ and the reasoning. Do not repeat the full email content.
 """
 
 
-def build_agent(registry: SkillRegistry):
+def build_agent(registry: SkillRegistry, config: LLMConfig):
     """Return a compiled LangGraph ReAct agent loaded with all registered skills."""
-    llm = get_llm()
+    llm = get_llm(config)
     tools = registry.get_tools()
     return create_react_agent(
         model=llm,
