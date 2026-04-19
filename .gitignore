@@ -8,3 +8,9 @@ venv/
 dist/
 build/
 .streamlit/
+*.db
+*.sqlite
+.pytest_cache/
+.coverage
+htmlcov/
+*.log
