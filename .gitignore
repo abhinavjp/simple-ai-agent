@@ -14,3 +14,7 @@ build/
 .coverage
 htmlcov/
 *.log
+
+# LLM config secrets
+config.key
+config.enc.json
