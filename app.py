@@ -5,6 +5,7 @@ Layout:
   Left sidebar  — lists all registered skills
   Main area     — email input, Run Agent button, ReAct trace, classification badge
 """
+import html
 import json
 
 import streamlit as st
@@ -136,6 +137,6 @@ if run_clicked and email_text.strip():
             f"<div style='padding:16px;border-radius:8px;background:{color}22;"
             f"border-left:6px solid {color};'>"
             f"<span style='font-size:1.4rem;font-weight:700;color:{color}'>"
-            f"{icon} {final_category}</span></div>",
+            f"{icon} {html.escape(final_category)}</span></div>",
             unsafe_allow_html=True,
         )
