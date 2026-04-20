@@ -2,8 +2,9 @@
 Streamlit UI for the Email Classifier Agent.
 
 Layout:
-  Left sidebar  — lists all registered skills
-  Main area     — email input, Run Agent button, ReAct trace, classification badge
+  Header row  — LLM provider + model selector + Settings link
+  Left sidebar — lists all registered skills + create skill form
+  Main area   — email input, Run Agent button, ReAct trace, classification badge
 """
 import html
 import json
@@ -12,17 +13,24 @@ import streamlit as st
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from agent.agent import build_agent
+from agent.config import LLMConfig
+from agent.config_store import ConfigStore
 from skills.registry import REGISTRY
+from ui.header import render_llm_selector
 
-# Load skills once at startup
+# ── One-time startup ──────────────────────────────────────────────────────────
 REGISTRY.load_all()
+_store = ConfigStore()
 
-# ── Page config ──────────────────────────────────────────────────────────────
+# ── Page config ───────────────────────────────────────────────────────────────
 st.set_page_config(
     page_title="Email Classifier Agent",
     page_icon="📧",
     layout="wide",
 )
+
+# ── Header: LLM selector ──────────────────────────────────────────────────────
+render_llm_selector(_store)
 
 # ── Sidebar: Skills Panel ─────────────────────────────────────────────────────
 with st.sidebar:
@@ -34,7 +42,6 @@ with st.sidebar:
             st.caption(skill["description"])
     st.divider()
 
-    # Create Skill form
     st.subheader("➕ Create New Skill")
     with st.form("create_skill_form"):
         new_name = st.text_input("Skill name (snake_case)", placeholder="summarize_email")
@@ -52,13 +59,15 @@ with st.sidebar:
                     "logic_description": new_logic,
                 })
             st.success(msg)
-            st.rerun()  # Refresh sidebar to show new skill
+            st.rerun()
         else:
             st.error("skill_creator not found in registry.")
 
 # ── Main area ─────────────────────────────────────────────────────────────────
 st.title("📧 Email Classifier Agent")
-st.caption("Powered by **gemma4:e4b** via Ollama • LangGraph ReAct loop")
+
+llm_config: LLMConfig = st.session_state.get("llm_config")
+provider_ready = llm_config and llm_config.model
 
 email_text = st.text_area(
     "Paste email content",
@@ -66,7 +75,11 @@ email_text = st.text_area(
     placeholder="Dear HR, please find attached the timesheet for week 17...",
 )
 
-run_clicked = st.button("▶ Run Agent", type="primary", disabled=not email_text.strip())
+run_clicked = st.button(
+    "▶ Run Agent",
+    type="primary",
+    disabled=not (email_text.strip() and provider_ready),
+)
 
 BADGE_COLORS = {
     "Timesheet": ("🟦", "#1E88E5"),
@@ -75,18 +88,17 @@ BADGE_COLORS = {
     "Other": ("🟥", "#E53935"),
 }
 
-if run_clicked and email_text.strip():
+if run_clicked and email_text.strip() and provider_ready:
     st.divider()
     st.subheader("🔄 ReAct Trace")
 
-    agent = build_agent(REGISTRY)
+    agent = build_agent(REGISTRY, llm_config)
     final_category = None
 
     for event in agent.stream(
         {"messages": [HumanMessage(content=email_text)]},
         stream_mode="updates",
     ):
-        # ── Agent turn: Thought + Action or Final Answer ──────────────────
         if "agent" in event:
             for msg in event["agent"].get("messages", []):
                 if not isinstance(msg, AIMessage):
@@ -94,7 +106,6 @@ if run_clicked and email_text.strip():
 
                 raw = msg.content or ""
 
-                # Extract <think>...</think> block (Gemma 4 thinking mode)
                 if "<think>" in raw:
                     t_start = raw.index("<think>") + len("<think>")
                     t_end = raw.index("</think>") if "</think>" in raw else len(raw)
@@ -104,18 +115,14 @@ if run_clicked and email_text.strip():
                         st.markdown(thought)
                     raw = after_think
 
-                # Action: tool call
                 if msg.tool_calls:
                     for tc in msg.tool_calls:
                         with st.expander(f"⚡ Action — `{tc['name']}`", expanded=True):
                             st.json(tc["args"])
-
-                # Final answer: plain content with no tool calls
                 elif raw:
                     with st.expander("✅ Final Answer", expanded=True):
                         st.markdown(raw)
 
-        # ── Tool turn: Observation ─────────────────────────────────────────
         if "tools" in event:
             for msg in event["tools"].get("messages", []):
                 if not isinstance(msg, ToolMessage):
@@ -129,7 +136,6 @@ if run_clicked and email_text.strip():
                     except (json.JSONDecodeError, TypeError):
                         st.text(msg.content)
 
-    # ── Classification badge ───────────────────────────────────────────────
     if final_category:
         st.divider()
         icon, color = BADGE_COLORS.get(final_category, ("⬜", "#757575"))
